@@ -8,7 +8,7 @@ vendor/bin/phpunit --group known-bugs   # tests that document current bugs (expe
 npm test                                # player logic (Node's built-in test runner, no install needed)
 ```
 
-Requires PHP 8.4 or newer (tested on 8.5) and Node 18 or newer.
+Requires PHP 8.4 or newer (tested on 8.5) and Node 20.19 / 22.12 or newer.
 
 ## How the suite is set up
 
@@ -22,7 +22,7 @@ Requires PHP 8.4 or newer (tested on 8.5) and Node 18 or newer.
   `tests/Support/FakeScheduleSettings.php` swaps in a settings model that reads fixed rows
   from a `fake_schedule` table, and the clock (`TrackController::now()`, which returns the
   date and the second of the day together) is mocked.
-- **Assets.** Page tests call `withoutMix()` so they don't need built CSS or JS.
+- **Assets.** Page tests call `withoutVite()` so they don't need built CSS or JS.
 
 ## Not covered
 

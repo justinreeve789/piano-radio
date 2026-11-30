@@ -9,7 +9,7 @@ class RadioPageTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMix();
+        $this->withoutVite();
     }
 
     public function testGeneralRadioHasNoSelectedArtist(): void

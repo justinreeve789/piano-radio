@@ -187,7 +187,7 @@ class KnownBugsTest extends DatabaseTestCase
      */
     public function testHomePageHidesUnusableFeaturedArtists(): void
     {
-        $this->withoutMix();
+        $this->withoutVite();
         $artist = $this->createArtist(['name' => 'Switched Off', 'is_usable' => false]);
         DB::table('artist_featured')->insert(['artist_id' => $artist->id, 'boost' => 5]);
 

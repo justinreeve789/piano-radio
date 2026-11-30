@@ -10,7 +10,7 @@ class ArtistPageTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMix();
+        $this->withoutVite();
     }
 
     public function testShowsTheArtistWithAlbumsAndTracks(): void

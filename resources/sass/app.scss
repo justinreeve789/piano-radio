@@ -694,28 +694,17 @@ body {
   }
 }
 
-.vue-range-slider {
-  &.slider-component {
-    padding: 8px 0 16px 0 !important;
-
-    .slider {
-      background: $red !important;
-      border-radius: 0 !important;
-      height: 12px !important;
-    }
-
-    .slider-dot {
-      background-color: $green !important;
-      height: 25px !important;
-      top: -7px !important;
-      width: 25px !important;
-      will-change: auto !important;
-    }
-
-    .slider-process {
-      background-color: $slider !important;
-    }
-  }
+.year-range {
+  // @vueform/slider, themed to match the range inputs.
+  --slider-bg: #{$red};
+  --slider-connect-bg: #{$slider};
+  --slider-height: 12px;
+  --slider-radius: 0;
+  --slider-handle-bg: #{$green};
+  --slider-handle-width: 25px;
+  --slider-handle-height: 25px;
+  --slider-tooltip-bg: #{$blue};
+  margin: 8px 12px 40px 12px;
 }
 
 .slider {
