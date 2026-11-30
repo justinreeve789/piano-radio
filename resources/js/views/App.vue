@@ -33,10 +33,11 @@
         <div id="blank-overlay" :class="{'background-transparent': collapsedInfoBox == 1}"></div>
         <div id="player-overlay">
 <!--          <SoundCloud ref="soundcloud" :soundcloud_id="currentTrack.soundcloud_id"></SoundCloud>-->
-          <SoundCloud ref="soundcloud_player" :track="currentTrack.soundcloud_id" :mini="false" @ready="ready" v-if="sourceType == 'soundcloud'" />
-          <vue-plyr ref="plyr" v-show="sourceType == 'youtube'">
-            <div data-plyr-provider="youtube" data-plyr-embed-id="."></div>
-          </vue-plyr>
+          <SoundCloud ref="soundcloud_player" v-if="sourceType == 'soundcloud'" />
+          <!-- Plyr takes over this element, so Vue must not render anything inside it. -->
+          <div class="youtube-player" v-show="sourceType == 'youtube'">
+            <div ref="youtube"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -64,9 +65,9 @@
 
 <script>
 import axios from 'axios';
-import VuePlyr from 'vue-plyr';
-import SoundCloud from 'vue-soundcloud-player';
-import VueCookies from 'vue-cookies';
+import Plyr from 'plyr';
+import isMobile from 'ismobilejs';
+import SoundCloud from './SoundCloud.vue';
 import CurrentTrack from './CurrentTrack.vue';
 import PreviousTracks from './PreviousTracks.vue';
 import SettingsChristian from './SettingsChristian.vue';
@@ -78,6 +79,7 @@ import Admin from './Admin.vue';
 import AdminPiano from './AdminPiano.vue';
 import AdminChristmasPiano from './AdminChristmasPiano.vue';
 import { RadioStation } from '../radio/station.mjs';
+import { createYouTubePlayer } from '../radio/youtube-player.mjs';
 
 const STATUS_TEXT = {
   'loading': 'Loading station',
@@ -111,7 +113,7 @@ export default {
       sourceType: '',
       adminComponent: adminComponent,
       settingsComponent: settingsComponent,
-      isMobile: isMobile,
+      isMobile: isMobile(window.navigator),
       settingsChanged: false,
       settings: {},
       waitingForMusic: false,
@@ -121,31 +123,28 @@ export default {
     this.initializeSettings();
   },
   mounted() {
-    const plyr = this.$refs.plyr.player;
-
     // The station decides what plays and when (see resources/js/radio/station.mjs); this
     // component only connects it to Plyr and the API.
+    this.player = createYouTubePlayer(this.$refs.youtube, {
+      onReady: () => this.station.onReady(),
+      onTimeUpdate: () => this.station.onTimeUpdate(),
+      onEnded: () => this.station.onEnded(),
+      onError: (code) => this.station.onError(code),
+    }, Plyr);
+
+    const player = this.player;
     this.station = new RadioStation({
       player: {
         load: (videoId) => {
           this.sourceType = 'youtube';
-          plyr.source = {
-            type: 'video',
-            sources: [{ src: videoId, provider: 'youtube' }],
-          };
+          player.load(videoId);
         },
-        play: () => plyr.play(),
-        pause: () => plyr.pause(),
-        seek: (position) => {
-          try {
-            plyr.currentTime = position;
-          } catch (e) {
-            // Not ready yet; the station seeks again once it is.
-          }
-        },
-        currentTime: () => plyr.currentTime || 0,
-        isPaused: () => plyr.paused,
-        setVolume: (volume) => { plyr.volume = volume; },
+        play: () => player.play(),
+        pause: () => player.pause(),
+        seek: (position) => player.seek(position),
+        currentTime: () => player.currentTime(),
+        isPaused: () => player.isPaused(),
+        setVolume: (volume) => player.setVolume(volume),
       },
       fetchSchedule: () => this.fetchSchedule(),
       reportFailure: (track) => this.reportFailure(track),
@@ -153,22 +152,16 @@ export default {
       options: { baseVolume: this.baseVolume },
     });
 
-    plyr.on('ready', () => this.station.onReady());
-    plyr.on('canplay', () => this.station.onReady());
-    plyr.on('timeupdate', () => this.station.onTimeUpdate());
-    plyr.on('ended', () => this.station.onEnded());
-    plyr.on('error', () => {
-      const error = plyr.media && plyr.media.error;
-      this.station.onError(error ? error.code : null);
-    });
-
     if (this.isAdmin != 1) {
       this.isAdmin = this.$cookies.get('admin');
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.station) {
       this.station.stop();
+    }
+    if (this.player) {
+      this.player.destroy();
     }
   },
   methods: {
@@ -219,9 +212,6 @@ export default {
     updateSettingByKey(key, value) {
       this.$cookies.set('setting_' + key, JSON.stringify(value));
       this.settings[key] = value;
-    },
-    ready() {
-      this.$refs.soundcloud_player.soundcloud.play();
     },
     fetchSchedule() {
       let params = {};

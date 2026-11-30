@@ -77,10 +77,10 @@ export default {
     }
   },
   props: {
-    track: '',
-    artist: '',
-    image: '',
-    url: '',
+    track: { type: String, default: '' },
+    artist: { type: String, default: '' },
+    image: { type: String, default: '' },
+    url: { type: String, default: '' },
   },
 }
 </script>

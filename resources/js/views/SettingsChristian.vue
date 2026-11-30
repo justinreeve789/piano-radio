@@ -16,16 +16,15 @@
 
       <div class="preference-row settings-years">
         <label for="years">Release Year</label>
-        <vue-range-slider
+        <Slider
             ref="slider"
+            class="year-range"
             v-model="years"
             :min="min_year"
             :max="max_year"
-            :formatter="formatter"
-            :enable-cross="false"
-            :tooltip-merge="false"
-            :tooltip-dir="'bottom'">
-        </vue-range-slider>
+            :format="formatter"
+            :merge="-1"
+            tooltip-position="bottom" />
       </div>
     </div>
 
@@ -47,6 +46,9 @@
 </template>
 
 <script>
+import Slider from '@vueform/slider';
+import '@vueform/slider/themes/default.css';
+
 export default {
   name: 'SettingsChristian',
   props: {
@@ -95,7 +97,9 @@ export default {
     this.mood = this.$parent.getSetting('mood', 0);
     this.years = this.$parent.getSetting('years', [this.min_year, this.max_year]);
   },
-  components: { VueRangeSlider },
+  components: {
+    Slider
+  },
   computed: {
     settingValue: function(setting) {
       return settings[setting];

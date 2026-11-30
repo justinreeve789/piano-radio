@@ -32,16 +32,15 @@
 -->
       <div class="preference-row years-mood">
         <label for="years">Release Year</label>
-        <vue-range-slider
+        <Slider
             ref="slider"
+            class="year-range"
             v-model="years"
             :min="min_year"
             :max="max_year"
-            :formatter="formatter"
-            :enable-cross="false"
-            :tooltip-merge="false"
-            :tooltip-dir="'bottom'">
-        </vue-range-slider>
+            :format="formatter"
+            :merge="-1"
+            tooltip-position="bottom" />
       </div>
     </div>
 
@@ -63,8 +62,8 @@
 </template>
 
 <script>
-import 'vue-range-component/dist/vue-range-slider.css';
-import VueRangeSlider from 'vue-range-component';
+import Slider from '@vueform/slider';
+import '@vueform/slider/themes/default.css';
 
 export default {
   name: 'SettingsMetal',
@@ -150,7 +149,7 @@ export default {
     }
   },
   components: {
-    VueRangeSlider
+    Slider
   },
   updated: function() {
     this.$parent.settingsChanged = true;

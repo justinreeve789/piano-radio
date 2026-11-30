@@ -10,7 +10,7 @@ class HomePageTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMix();
+        $this->withoutVite();
     }
 
     private function artistWithTrack(string $name, array $attributes = [])
