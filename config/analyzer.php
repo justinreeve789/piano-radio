@@ -103,10 +103,19 @@ return [
         ],
     ],
 
+    'soundcloud' => [
+        // A SoundCloud upload is the same recording as a track already in the catalogue (by
+        // the same artist, with the same title) if their lengths differ by no more than this.
+        // It is then added as that track's SoundCloud source instead of as a new track.
+        'match_tolerance_ms' => 4000,
+        // Most recent uploads imported by music:addsoundcloud for an artist.
+        'import_limit' => 200,
+    ],
+
     'update' => [
         // Artists checked per run, least recently checked first.
         'artists_per_run' => 25,
-        // Most recent uploads looked at for a YouTube artist.
+        // Most recent uploads looked at for a YouTube or SoundCloud artist.
         'channel_scan' => 30,
     ],
 

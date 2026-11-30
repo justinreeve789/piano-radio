@@ -3,11 +3,13 @@
 namespace Tests\Support;
 
 use App\Services\Analysis\SpotifyCatalog;
+use App\Services\Crawl\SoundCloudClient;
 use App\Services\Crawl\YouTubeClient;
 use Tests\DatabaseTestCase;
 
 /**
- * Base for tests of analysis and crawling: a database, plus fake Spotify, YouTube and analyzer.
+ * Base for tests of analysis and crawling: a database, plus fake Spotify, YouTube, SoundCloud
+ * and analyzer.
  */
 abstract class AnalysisTestCase extends DatabaseTestCase
 {
@@ -15,6 +17,7 @@ abstract class AnalysisTestCase extends DatabaseTestCase
 
     protected FakeSpotify $spotify;
     protected FakeYouTube $youtube;
+    protected FakeSoundCloud $soundcloud;
 
     protected function setUp(): void
     {
@@ -23,6 +26,8 @@ abstract class AnalysisTestCase extends DatabaseTestCase
         $this->youtube = new FakeYouTube();
         $this->app->instance(SpotifyCatalog::class, $this->spotify);
         $this->app->instance(YouTubeClient::class, $this->youtube);
+        $this->soundcloud = new FakeSoundCloud();
+        $this->app->instance(SoundCloudClient::class, $this->soundcloud);
         $this->fakeAnalyzer();
     }
 

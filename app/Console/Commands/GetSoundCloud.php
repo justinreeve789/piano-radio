@@ -2,86 +2,79 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Artist;
 use App\Models\Track;
-use App\Models\TrackData;
 use App\Models\TrackSource;
 use App\Models\TrackSourcesRetrievalAttempt;
+use App\Services\Crawl\CatalogImporter;
+use App\Services\Crawl\SoundCloudClient;
 use Illuminate\Console\Command;
 
 class GetSoundCloud extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
-    protected $signature = 'music:getsoundcloud {--artistid=} {--trackid=} {--random} {--newest}';
+    protected $signature = 'music:getsoundcloud
+        {--artistid= : Only tracks by this artist id}
+        {--trackid= : Only this track id}
+        {--random : In random order}
+        {--newest : Newest tracks first}
+        {--missing : Only tracks with no YouTube video either (nothing to play them from yet)}
+        {--limit=500 : Most tracks to search for in one run}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Get SoundCloud audio for tracks. Must have a duration between -2 to 10 seconds of the track length.';
+    protected $description = 'Find tracks\' SoundCloud uploads: the same artist and title, a length within a few seconds, and playable in full.';
 
-    /**
-     * Create a new command instance.
-     *
-     * @return void
-     */
-    public function __construct()
+    public function handle(SoundCloudClient $soundcloud, CatalogImporter $importer)
     {
-        parent::__construct();
-    }
+        $query = Track::whereDoesntHave('trackSources', fn ($q) => $q->where('type', 'soundcloud'))
+            ->whereNotIn('id', TrackSourcesRetrievalAttempt::where('type', 'soundcloud')->select('track_id'))
+            ->whereNotNull('artist_id');
 
-    /**
-     * Execute the console command.
-     *
-     * @return int
-     */
-    public function handle()
-    {
-        $starttime = microtime(true);
-
-        $artist_id = $this->option('artistid');
-        $track_id = $this->option('trackid');
-        $random = $this->option('random');
-        $newest = $this->option('newest');
-
-        $track_sources = TrackSource::where('type', 'soundcloud')->get()->keyBy('track_id');
-        $track_sources_retrieval_attempts = TrackSourcesRetrievalAttempt::where('type', 'soundcloud')->get()->keyBy('track_id');
-
-        if ($artist_id) {
-            $track_query = \DB::table('tracks')
-                ->join('artist_tracks', 'artist_tracks.track_id', '=', 'tracks.id')
-                ->where('artist_tracks.artist_id', $artist_id)
-                ->select('tracks.*');
-        } else if ($track_id) {
-            $track_query = Track::with('trackData')->where('tracks.id', $track_id);
-        } else if ($random) {
-            $track_query = Track::with('trackData')->inRandomOrder();
-        } else if ($newest) {
-            $track_query = Track::with('trackData')->orderBy('created_at', 'desc');
+        if ($this->option('artistid')) {
+            $query->where('artist_id', $this->option('artistid'));
+        }
+        if ($this->option('trackid')) {
+            $query->where('id', $this->option('trackid'));
+        }
+        if ($this->option('missing')) {
+            $query->whereDoesntHave('trackSources', fn ($q) => $q->where('type', 'youtube'));
+        }
+        if ($this->option('random')) {
+            $query->inRandomOrder();
+        } elseif ($this->option('newest')) {
+            $query->orderBy('created_at', 'desc');
         } else {
-            $track_query = Track::with('trackData');
+            $query->orderBy('id');
         }
 
-        $music = new \App\Models\MusicData();
-
-        foreach ($track_query->cursor() as $track) {
-            // Skip any tracks that already have SoundCloud audio, or have had a retrieval attempt.
-            if (!isset($track_sources[$track->id]) && !isset($track_sources_retrieval_attempts[$track->id])) {
-                $music->getSoundCloudForTrack($track);
-                $attempt = new TrackSourcesRetrievalAttempt();
-                $attempt->track_id = $track->id;
-                $attempt->type = 'soundcloud';
-                $attempt->save();
+        $found = 0;
+        $searched = 0;
+        foreach ($query->limit((int) $this->option('limit'))->cursor() as $track) {
+            $artist = Artist::find($track->artist_id);
+            if (!$artist) {
+                continue;
             }
+
+            try {
+                $upload = $soundcloud->findTrack($artist->name, $track->name, (int) $track->duration_ms);
+            } catch (\RuntimeException $e) {
+                $this->error($e->getMessage());
+                return 1; // SoundCloud is unreachable; try again on the next run
+            }
+            $searched++;
+
+            if ($upload && !TrackSource::where('type', 'soundcloud')->where('external_id', $upload['id'])->exists()) {
+                $importer->soundcloudSource($track, $artist, $upload);
+                $found++;
+                $this->line(sprintf('%s - %s: %s', $artist->name, $track->name, $upload['url']));
+            }
+
+            // Searched once; a track isn't looked for again.
+            $attempt = new TrackSourcesRetrievalAttempt();
+            $attempt->track_id = $track->id;
+            $attempt->type = 'soundcloud';
+            $attempt->save();
         }
 
-        $endtime = microtime(true);
-        echo '
-Completed in ' . ($endtime - $starttime) . ' seconds.
-';
+        $this->info(sprintf('Searched for %d track(s); found %d on SoundCloud.', $searched, $found));
+        return 0;
     }
 }

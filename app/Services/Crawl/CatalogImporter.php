@@ -11,6 +11,7 @@ use App\Models\TrackData;
 use App\Models\TrackSource;
 use App\Services\Analysis\AnalysisResult;
 use App\Services\Analysis\SpotifyCatalog;
+use App\Services\Analysis\TrackAnalyzer;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,6 +20,9 @@ use Illuminate\Support\Facades\DB;
  */
 class CatalogImporter
 {
+    /** external_id3 of a source found by a loose search match (the old music:getsoundcloud). */
+    public const GUESSED = 'notaperfectmatch';
+
     public function __construct(private ContentGate $gate, private SpotifyCatalog $spotify)
     {
     }
@@ -149,6 +153,155 @@ class CatalogImporter
         return $source;
     }
 
+    // ------------------------------------------------------------------------ SoundCloud
+
+    /**
+     * The artist for a SoundCloud user: the one already linked to that user, else $attachTo,
+     * else one whose page already links to that SoundCloud profile, else a new artist.
+     *
+     * With $follow the user's id is stored on the artist, and music:updateartists checks
+     * the user for new uploads and albums from then on.
+     */
+    public function soundcloudArtist(array $user, ?Artist $attachTo = null, bool $follow = true): Artist
+    {
+        $artist = Artist::where('soundcloud_id', $user['id'])->first()
+            ?? $attachTo
+            ?? $this->artistLinkedTo($user);
+
+        if (!$artist) {
+            $artist = new Artist();
+            $artist->name = $user['name'];
+            $artist->image_url = $user['image_url'] ?? '/images/profile-placeholder.png';
+            $artist->save();
+        }
+        if ($follow && !$artist->soundcloud_id && !Artist::where('soundcloud_id', $user['id'])->exists()) {
+            $artist->soundcloud_id = $user['id'];
+        }
+        if (!$artist->image_url && !empty($user['image_url'])) {
+            $artist->image_url = $user['image_url'];
+        }
+        $artist->save();
+
+        $this->soundcloudSite($artist, $user);
+        return $artist;
+    }
+
+    /** The album that holds a SoundCloud user's loose uploads (keyed "user:<id>"). */
+    public function soundcloudUploadsAlbum(Artist $artist, array $user, ?string $imageUrl = null): Album
+    {
+        return $this->soundcloudAlbum($artist, 'user:' . $user['id'], $user['name'], $imageUrl ?? ($user['image_url'] ?? null));
+    }
+
+    /** A SoundCloud album, EP, single or playlist (keyed "playlist:<id>"). */
+    public function soundcloudPlaylistAlbum(Artist $artist, array $playlist, array $decision = []): Album
+    {
+        return $this->soundcloudAlbum($artist, 'playlist:' . $playlist['id'], $playlist['title'],
+            $playlist['image_url'] ?? null, $playlist['release_date'] ?? null, $decision);
+    }
+
+    public function soundcloudAlbum(Artist $artist, string $soundcloudId, string $name, ?string $imageUrl = null,
+                                    ?string $releaseDate = null, array $decision = []): Album
+    {
+        $album = Album::where('soundcloud_id', $soundcloudId)->first() ?? new Album();
+        if (!$album->exists) {
+            $album->name = $name;
+            $album->total_tracks = 0; // fixData() counts them once the tracks are in
+            $album->soundcloud_id = $soundcloudId;
+            $album->image_url = $imageUrl;
+            $album->release_date = $releaseDate;
+            $this->stamp($album, $decision);
+            $album->save();
+        }
+        $this->link('artist_albums', ['artist_id' => $artist->id, 'album_id' => $album->id]);
+        return $album;
+    }
+
+    /**
+     * Add a SoundCloud track to an album, or attach it to the catalogue's own copy of the
+     * same recording (same ISRC, or same title and length by the same artist) so a piece
+     * that is also on Spotify or YouTube isn't scheduled twice.
+     *
+     * A new track starts unpublished and waiting to be listened to, like youtubeTrack().
+     * With $trusted it is published straight away and the analysis is only information.
+     * Check $track->wasRecentlyCreated to tell a new track from an existing one.
+     */
+    public function soundcloudTrack(Artist $artist, Album $album, array $upload, int $trackNumber = 0, bool $trusted = false): Track
+    {
+        $existing = TrackSource::where('type', 'soundcloud')->where('external_id', $upload['id'])->first();
+        if ($existing) {
+            return Track::findOrFail($existing->track_id);
+        }
+
+        $same = $this->sameRecording($artist, $upload);
+        if ($same) {
+            $this->soundcloudSource($same, $artist, $upload);
+            return $same;
+        }
+
+        $track = new Track();
+        $track->name = $upload['title'];
+        $track->disc_number = 1;
+        $track->track_number = $trackNumber;
+        $track->duration_ms = $upload['duration_ms'];
+        $track->isrc = $upload['isrc'] ?? null;
+        $track->release_date = !empty($upload['created_at']) ? substr($upload['created_at'], 0, 10) : null;
+        $track->album_id = $album->id;
+        $track->artist_id = $artist->id;
+        $track->is_usable = $trusted;
+        $track->save();
+
+        $this->linkTrack($artist, $album, $track);
+        $this->soundcloudSource($track, $artist, $upload);
+        if (!$trusted) {
+            $this->markPending($track);
+        }
+        return $track;
+    }
+
+    /**
+     * Attach a SoundCloud upload as a source of the track. A track keeps the source it has,
+     * unless that one was only a guess (an old search match flagged "notaperfectmatch").
+     */
+    public function soundcloudSource(Track $track, Artist $artist, array $upload): TrackSource
+    {
+        $source = TrackSource::where('track_id', $track->id)->where('type', 'soundcloud')->first();
+        if ($source && $source->external_id3 !== self::GUESSED) {
+            return $source;
+        }
+
+        $source = $source ?? new TrackSource();
+        $source->track_id = $track->id;
+        $source->type = 'soundcloud';
+        $source->external_id = $upload['id'];
+        $source->external_id2 = $upload['channel_id'] ?? null;
+        $source->external_id3 = null;
+        $source->url = $upload['url'] ?: SoundCloudClient::trackUrl($upload['id']);
+        $source->duration_ms = $upload['duration_ms'];
+        $site = !empty($upload['channel_id'])
+            ? ArtistSite::where('type', 'soundcloud')->where('external_id', $upload['channel_id'])->first()
+            : null;
+        $source->site_id = $site ? $site->id : null;
+        $source->save();
+        return $source;
+    }
+
+    /** Record that a SoundCloud profile belongs to an artist. */
+    public function soundcloudSite(Artist $artist, array $user): ArtistSite
+    {
+        $site = ArtistSite::where('type', 'soundcloud')->where('external_id', $user['id'])->first()
+            ?? ArtistSite::where('type', 'soundcloud')->where('artist_id', $artist->id)->get()
+                ->first(fn (ArtistSite $s) => self::sameProfile($s->url, $user['url']));
+        if (!$site) {
+            $site = new ArtistSite();
+            $site->artist_id = $artist->id;
+            $site->type = 'soundcloud';
+            $site->url = $user['url'];
+        }
+        $site->external_id = $user['id'];
+        $site->save();
+        return $site;
+    }
+
     // -------------------------------------------------------------------------- analysis
 
     /**
@@ -171,7 +324,7 @@ class CatalogImporter
 
         $analysis = TrackAnalysis::find($track->id) ?? new TrackAnalysis(['track_id' => $track->id]);
         $gated = (bool) $analysis->gated;
-        $source = TrackSource::where('track_id', $track->id)->where('type', 'youtube')->first();
+        $source = $this->listenableSource($track);
 
         $analysis->fill([
             'verdict' => $result->verdict(),
@@ -187,7 +340,7 @@ class CatalogImporter
             'note_density' => $result->extended('note_density'),
             'features_source' => $result->featuresSource(),
             'analyzer_version' => $result->analyzerVersion(),
-            'analyzed_source' => $source ? $source->external_id : null,
+            'analyzed_source' => $source ? self::sourceLabel($source) : null,
             'raw' => json_encode($result->data),
         ])->save();
 
@@ -244,6 +397,80 @@ class CatalogImporter
     }
 
     // --------------------------------------------------------------------------- helpers
+
+    /**
+     * The source a track is listened to and played from: its YouTube video if it has one,
+     * otherwise its SoundCloud upload. Must agree with the schedule query in
+     * Settings::generateSql().
+     */
+    public static function listenableSource(Track $track): ?TrackSource
+    {
+        return TrackSource::where('track_id', $track->id)->where('type', 'youtube')->first()
+            ?? TrackSource::where('track_id', $track->id)->where('type', 'soundcloud')
+                ->where(fn ($q) => $q->whereNull('external_id3')->orWhere('external_id3', '!=', self::GUESSED))
+                ->first();
+    }
+
+    /** The URL the analyzer downloads for a source. */
+    public static function listenUrl(TrackSource $source): string
+    {
+        return $source->type === 'soundcloud'
+            ? SoundCloudClient::trackUrl($source->external_id)
+            : YouTubeClient::watchUrl($source->external_id);
+    }
+
+    /** How track_analysis.analyzed_source names a source: the video id, or "soundcloud:<id>". */
+    public static function sourceLabel(TrackSource $source): string
+    {
+        return $source->type === 'youtube' ? $source->external_id : $source->type . ':' . $source->external_id;
+    }
+
+    /**
+     * The catalogue's track for the same recording as a SoundCloud upload: same ISRC, or by
+     * the same artist with the same title and (within a few seconds) the same length.
+     */
+    private function sameRecording(Artist $artist, array $upload): ?Track
+    {
+        if (!empty($upload['isrc'])) {
+            $track = Track::where('isrc', $upload['isrc'])->first();
+            if ($track) {
+                return $track;
+            }
+        }
+
+        $title = SpotifyCatalog::normalize(TrackAnalyzer::cleanTitle($upload['title'], $artist->name));
+        if ($title === '') {
+            return null;
+        }
+        $tolerance = (int) config('analyzer.soundcloud.match_tolerance_ms', 4000);
+        $candidates = Track::whereIn('id', DB::table('artist_tracks')->where('artist_id', $artist->id)->select('track_id'))
+            ->whereBetween('duration_ms', [$upload['duration_ms'] - $tolerance, $upload['duration_ms'] + $tolerance])
+            ->get();
+        foreach ($candidates as $candidate) {
+            if (SpotifyCatalog::normalize(TrackAnalyzer::cleanTitle($candidate->name, $artist->name)) === $title) {
+                return $candidate;
+            }
+        }
+        return null;
+    }
+
+    /** An artist whose page already links to this SoundCloud profile. */
+    private function artistLinkedTo(array $user): ?Artist
+    {
+        $site = ArtistSite::where('type', 'soundcloud')->where('external_id', $user['id'])->first();
+        if (!$site && !empty($user['permalink'])) {
+            $site = ArtistSite::where('type', 'soundcloud')->where('url', 'like', '%' . $user['permalink'] . '%')->get()
+                ->first(fn (ArtistSite $s) => self::sameProfile($s->url, $user['url']));
+        }
+        return $site ? Artist::find($site->artist_id) : null;
+    }
+
+    /** "http://www.soundcloud.com/Name/" and "https://soundcloud.com/name" are the same profile. */
+    public static function sameProfile(?string $a, ?string $b): bool
+    {
+        $clean = fn (?string $url) => rtrim(preg_replace('#^(https?://)?((www|m)\.)?#i', '', strtolower(trim((string) $url))), '/');
+        return $clean($a) !== '' && $clean($a) === $clean($b);
+    }
 
     /** Record that a YouTube channel belongs to an artist. */
     public function youtubeSite(Artist $artist, string $channelId): ArtistSite

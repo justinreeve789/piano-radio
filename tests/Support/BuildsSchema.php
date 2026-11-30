@@ -27,6 +27,7 @@ trait BuildsSchema
             $table->string('image_url')->nullable();
             $table->string('spotify_id')->nullable()->unique();
             $table->string('youtube_id')->nullable()->unique();
+            $table->string('soundcloud_id')->nullable()->unique();
             $table->boolean('is_usable')->default(true);
             $table->integer('usable_tracks_count')->default(0);
             $table->integer('allowed_tracks_per_day')->default(0);
@@ -44,6 +45,7 @@ trait BuildsSchema
             $table->date('release_date')->nullable();
             $table->string('spotify_id')->nullable()->unique();
             $table->string('youtube_id')->nullable();
+            $table->string('soundcloud_id')->nullable()->unique();
             $table->boolean('is_usable')->default(true);
             $table->string('gate_verdict', 16)->nullable();
             $table->string('gate_reason')->nullable();
@@ -92,6 +94,13 @@ trait BuildsSchema
             $table->timestamp('failed_at')->useCurrent();
             $table->timestamps();
             $table->softDeletes();
+        });
+
+        Schema::create('track_sources_retrieval_attempts', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('track_id')->index();
+            $table->string('type');
+            $table->timestamps();
         });
 
         Schema::create('track_data', function (Blueprint $table) {
@@ -251,5 +260,13 @@ trait BuildsSchema
             'duration_ms' => $track->duration_ms,
         ], $attributes))->save();
         return $source->fresh();
+    }
+
+    protected function createSoundcloudSource(Track $track, string $trackId = '123456', array $attributes = []): TrackSource
+    {
+        return $this->createYoutubeSource($track, $trackId, array_merge([
+            'type' => 'soundcloud',
+            'url' => 'https://soundcloud.com/someone/track-' . $trackId,
+        ], $attributes));
     }
 }

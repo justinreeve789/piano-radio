@@ -53,6 +53,11 @@ class CleanTrackSources extends Command
             $ts = $attempt->trackSource;
             if ($ts && $ts->type == 'youtube') {
                 $this->cleanYouTubeSource($ts);
+            } elseif ($ts && $ts->type == 'soundcloud') {
+                // An upload that won't play has usually been deleted or made private.
+                $track = $ts->track;
+                $ts->delete();
+                $this->line('Deleted SoundCloud source for track ' . $track->id . ': ' . $track->name);
             }
         }
     }

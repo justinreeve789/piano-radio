@@ -6,9 +6,11 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 
 /**
- * Stands in for the Python analyzer. Each video "sounds like" whatever the test says:
+ * Stands in for the Python analyzer. Each video (or SoundCloud track, as "sc:<id>") "sounds
+ * like" whatever the test says:
  * 'piano' (accepted, solo), 'ensemble' (accepted, piano with instruments), 'unsure' (held
- * for review), 'vocals' (rejected) or 'broken' (the download fails).
+ * for review), 'vocals' (rejected), 'broken' (the download fails) or 'preview' (only 30
+ * seconds of audio).
  */
 trait FakesAnalyzer
 {
@@ -28,7 +30,10 @@ trait FakesAnalyzer
                 if (!str_starts_with($argument, 'https://')) {
                     continue;
                 }
-                $videoId = substr($argument, strpos($argument, 'v=') + 2);
+                // YouTube: the video id. SoundCloud (api.soundcloud.com/tracks/<id>): "sc:<id>".
+                $videoId = str_contains($argument, 'v=')
+                    ? substr($argument, strpos($argument, 'v=') + 2)
+                    : 'sc:' . basename($argument);
                 $this->listenedTo[] = $videoId;
                 $lines[] = json_encode(self::analysis($argument, $sounds[$videoId] ?? $default));
             }
@@ -38,6 +43,12 @@ trait FakesAnalyzer
 
     public static function analysis(string $source, string $sound = 'piano'): array
     {
+        if ($sound === 'preview') {
+            // A download that got SoundCloud's 30-second preview instead of the track.
+            $result = self::analysis($source, 'piano');
+            $result['duration_ms'] = 30000;
+            return $result;
+        }
         if ($sound === 'broken') {
             return ['source' => $source, 'error' => 'Download failed: video unavailable', 'analyzer_version' => '1.0.0'];
         }

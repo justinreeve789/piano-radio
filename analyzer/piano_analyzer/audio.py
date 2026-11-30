@@ -25,6 +25,7 @@ DEFAULT_MAX_SECONDS = 20 * 60
 
 _URL = re.compile(r"^https?://", re.I)
 _YOUTUBE_ID = re.compile(r"(?:v=|youtu\.be/|/shorts/|/embed/)([A-Za-z0-9_-]{11})")
+_SOUNDCLOUD_ID = re.compile(r"api(?:-v2)?\.soundcloud\.com/tracks/(?:soundcloud(?:%3A|:)tracks(?:%3A|:))?(\d+)", re.I)
 
 
 class AudioError(RuntimeError):
@@ -45,10 +46,13 @@ def is_url(source: str) -> bool:
 
 
 def source_id(source: str) -> str:
-    """A stable identifier for caching: the YouTube id, the URL, or path + size + mtime."""
+    """A stable identifier for caching: the YouTube or SoundCloud id, the URL, or path + size + mtime."""
     if is_url(source):
         match = _YOUTUBE_ID.search(source)
-        return f"youtube:{match.group(1)}" if match else f"url:{source}"
+        if match:
+            return f"youtube:{match.group(1)}"
+        match = _SOUNDCLOUD_ID.search(source)
+        return f"soundcloud:{match.group(1)}" if match else f"url:{source}"
     stat = os.stat(source)
     return f"file:{os.path.abspath(source)}:{stat.st_size}:{int(stat.st_mtime)}"
 

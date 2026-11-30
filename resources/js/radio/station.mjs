@@ -3,20 +3,22 @@ import {
     ScheduleClock,
     indexAt,
     positionAt,
+    sourceOf,
     videoEnd,
     volumeFor,
 } from './schedule.mjs';
 
 /*
- * Plays the daily schedule through an embedded video player and keeps it in step with the
- * server's clock.
+ * Plays the daily schedule through embedded players (YouTube, SoundCloud) and keeps it in
+ * step with the server's clock.
  *
  * Everything outside this file is passed in, so it can be driven by tests:
  *
- *   player          { load(videoId), play(), pause(), seek(position), currentTime(),
- *                     isPaused(), setVolume(volume) }   — play() may return a promise
+ *   player          { load(id, type), play(), pause(), seek(position), currentTime(),
+ *                     isPaused(), setVolume(volume) }   — play() may return a promise;
+ *                   type is 'youtube' or 'soundcloud' (see source-player.mjs)
  *   fetchSchedule   () => Promise of the GET /api/v1/track response
- *   reportFailure   (track) => void, for videos that can't be played
+ *   reportFailure   (track) => void, for tracks whose source can't be played
  *   onChange        (state) => void, called whenever the current track or status changes
  *   nowMs           () => milliseconds, defaults to Date.now
  *   timers          { setTimeout, clearTimeout, setInterval, clearInterval }
@@ -46,6 +48,10 @@ export const DEFAULTS = {
 // YouTube IFrame API errors that mean the video itself can't be played here.
 // 2: bad id, 100: removed or private, 101 / 150: embedding not allowed.
 const UNPLAYABLE_ERRORS = [2, 100, 101, 150];
+
+// The listener's browser couldn't load the player (e.g. a blocker stopped SoundCloud's
+// widget script). The track is skipped, but it isn't the track's fault, so it's not reported.
+export const PLAYER_UNAVAILABLE = 'player-unavailable';
 
 export function trackKey(track) {
     return track ? `${track.track_id}@${track.secs_start}` : null;
@@ -222,6 +228,10 @@ export class RadioStation {
             return;
         }
         const key = trackKey(track);
+        if (code === PLAYER_UNAVAILABLE) {
+            this.failTrack(track, false);
+            return;
+        }
         this.errorCounts.set(key, (this.errorCounts.get(key) || 0) + 1);
         if (UNPLAYABLE_ERRORS.includes(Number(code)) || this.errorCounts.get(key) >= 3) {
             this.failTrack(track, true);
@@ -269,14 +279,14 @@ export class RadioStation {
         const position = positionAt(track, now);
 
         if (this.failed.has(key) || this.finished.has(key) || position === null) {
-            // Nothing to hear until the next slot: a broken video, one that has already
+            // Nothing to hear until the next slot: a broken source, one that has already
             // played to the end, or the silence after it.
             this.silence();
             this.waitUntil(track.secs_end);
             return;
         }
 
-        if (!track.youtube_id) {
+        if (!sourceOf(track)) {
             this.failTrack(track, false);
             return;
         }
@@ -355,7 +365,8 @@ export class RadioStation {
         this.resetWatchdog();
         this.setStatus('loading-track');
         this.emit();
-        this.player.load(track.youtube_id);
+        const source = sourceOf(track);
+        this.player.load(source.id, source.type);
         this.player.setVolume(volumeFor(track, this.options.baseVolume));
     }
 
@@ -437,7 +448,7 @@ export class RadioStation {
     failTrack(track, report) {
         const key = trackKey(track);
         this.failed.add(key);
-        if (report && !this.reported.has(key) && track.youtube_id) {
+        if (report && !this.reported.has(key) && sourceOf(track)) {
             this.reported.add(key);
             this.reportFailure(track);
         }

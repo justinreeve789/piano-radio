@@ -11,7 +11,7 @@ Mainstream recommendation algorithms often drift off course -- playing tracks th
 ## Key Features
 
 * **Strictly Instrumental:** Tailored specifically for solo piano and piano-accompanied instrumentals—zero vocals.
-* **YouTube-Only Artist Integration:** Beyond labeled commercial artists, the platform indexes talented independent pianists with quality recordings hosted exclusively on YouTube.
+* **YouTube and SoundCloud Artist Integration:** Beyond labeled commercial artists, the platform indexes talented independent pianists with quality recordings hosted only on YouTube or SoundCloud.
 * **Advanced Customization & Mood Slider:** Fine-tune your listening experience using a custom mood slider powered by Spotify data and audio analysis. Toggle between preferences like solo piano, piano + instrumental, Christmas, sacred, and classical music.
 * **Artist-Specific Stations:** Every indexed artist features their own dedicated, synchronized radio station (e.g., [Justin K. Reeve's Station](https://pianoradio.org/Justin_K_Reeve/listen)).
 * **Android Companion App:** A dedicated app allowing background playback while your screen is off or while multitasking on your phone.
@@ -34,11 +34,11 @@ Mainstream recommendation algorithms often drift off course -- playing tracks th
 * A **logarithmic formula** governs how many tracks by a single artist can appear in a given daily playlist, purposely ensuring that lesser-known and independent artists receive fair airtime.
 
 ### Audio Analysis
-* Spotify closed its audio-features API to new apps in November 2024, so the site analyses audio itself (the Python package in [`analyzer/`](analyzer/README.md)). Spotify is still asked first; when it has nothing, the track is analysed locally and gets the same twelve features, so tracks Spotify doesn't carry work with the mood slider too.
+* Spotify closed its audio-features API to new apps in November 2024, so the site analyses audio itself (the Python package in [`analyzer/`](analyzer/README.md)). Spotify is still asked first; when it has nothing, the track is analysed locally and gets the same twelve features, so tracks Spotify doesn't carry (YouTube and SoundCloud uploads) work with the mood slider too.
 * The analyzer also decides whether a track is piano music, whether it has vocals, and whether it is solo piano or piano with other instruments. The crawlers use that to add new artists and albums on their own.
 
 ### Automated Scraping & Discovery Pipeline
-* The platform automatically updates its artist catalog using data crawled from Spotify and YouTube.
+* The platform automatically updates its artist catalog using data crawled from Spotify, YouTube and SoundCloud. SoundCloud artists, albums and tracks are imported with `php artisan music:addsoundcloud <url>` (see [`analyzer/README.md`](analyzer/README.md#soundcloud)).
 * It attempts to discover artist social profiles (Facebook, Instagram, Bandcamp) and sheet music collections. *Note: tracks the analyzer accepts as piano without vocals are published automatically; borderline ones wait for a human review (`php artisan music:review`).*
 
 ---

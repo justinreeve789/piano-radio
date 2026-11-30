@@ -90,7 +90,7 @@ class ArtistUpdaterTest extends AnalysisTestCase
         $this->spotifyArtistWithNewAlbum(3);
         $this->youtube->uploads = [];
 
-        $this->artisan('music:updateartists')->expectsOutputToContain('no YouTube audio found to check');
+        $this->artisan('music:updateartists')->expectsOutputToContain('no YouTube or SoundCloud audio found to check');
 
         $this->assertSame('review', Album::where('spotify_id', 'spAlbum')->value('gate_verdict'));
         $this->assertSame(3, Track::where('is_usable', 0)->count());

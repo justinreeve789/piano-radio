@@ -7,7 +7,6 @@ use App\Models\Artist;
 use App\Models\Track;
 use App\Models\TrackSource;
 use App\Services\Crawl\CatalogImporter;
-use App\Services\Crawl\YouTubeClient;
 
 /**
  * Gets audio features and an analysis for tracks: Spotify first, then our own analyzer.
@@ -55,7 +54,8 @@ class TrackAnalyzer
     }
 
     /**
-     * Listen to tracks and record what was heard. Tracks without a YouTube source are skipped.
+     * Listen to tracks and record what was heard. Each track is heard from its YouTube video,
+     * or its SoundCloud upload if it has no video; tracks with neither are skipped.
      *
      * @param  iterable<Track>  $tracks
      * @return array<int, AnalysisResult>  keyed by track id
@@ -63,11 +63,13 @@ class TrackAnalyzer
     public function analyze(iterable $tracks, bool $spotifyFirst = true): array
     {
         $urls = [];
+        $sources = [];
         $byId = [];
         foreach ($tracks as $track) {
-            $source = TrackSource::where('track_id', $track->id)->where('type', 'youtube')->first();
+            $source = CatalogImporter::listenableSource($track);
             if ($source) {
-                $urls[$track->id] = YouTubeClient::watchUrl($source->external_id);
+                $urls[$track->id] = CatalogImporter::listenUrl($source);
+                $sources[$track->id] = $source;
                 $byId[$track->id] = $track;
             }
         }
@@ -77,7 +79,7 @@ class TrackAnalyzer
         $results = [];
         foreach ($urls as $trackId => $url) {
             $track = $byId[$trackId];
-            $result = $heard[$url];
+            $result = self::checkLength($heard[$url], $sources[$trackId]);
             $album = $track->album_id ? Album::find($track->album_id) : null;
             $this->importer->record(
                 $track,
@@ -88,6 +90,27 @@ class TrackAnalyzer
             $results[$trackId] = $result;
         }
         return $results;
+    }
+
+    /**
+     * A failed result if far less audio was heard than the source is long. SoundCloud serves
+     * a 30-second preview instead of the track when it won't stream the whole thing here,
+     * and judging (or publishing) a track from its first 30 seconds would be wrong.
+     */
+    public static function checkLength(AnalysisResult $result, TrackSource $source): AnalysisResult
+    {
+        $heardMs = $result->data['duration_ms'] ?? null;
+        if (!$result->ok() || $source->type !== 'soundcloud' || !$heardMs || !$source->duration_ms
+            || !empty($result->data['truncated'])) {
+            return $result;
+        }
+        if ($heardMs < $source->duration_ms * 0.9 - 5000) {
+            return AnalysisResult::failed($result->source, sprintf(
+                'Only %d of %d seconds could be downloaded (a preview?)',
+                round($heardMs / 1000), round($source->duration_ms / 1000)
+            ));
+        }
+        return $result;
     }
 
     /**

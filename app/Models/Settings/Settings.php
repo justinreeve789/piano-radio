@@ -100,13 +100,31 @@ abstract class Settings extends Model
         $sample = ceil(max(min($total / 8, 10000), 500));
 
         // TODO: Use Eloquent for the query.
-        // A track's slot is the part of the video that's played (start_ms to end_ms, or to
-        // the end of the video) plus post_delay_ms of silence. The player in
+        // Each track is played from one source: its YouTube video, or its SoundCloud upload
+        // when it has no video (the same choice as CatalogImporter::listenableSource()).
+        // That source's columns are repeated as source_*, and the player only reads those.
+        // A track's slot is the part of the source that's played (start_ms to end_ms, or to
+        // the end) plus post_delay_ms of silence. The player in
         // resources/js/radio/schedule.mjs uses the same rule (scheduledLength()).
+        $sourceColumns = '';
+        foreach (['id' => 'external_id', 'url' => 'url', 'duration_ms' => 'duration_ms', 'start_ms' => 'start_ms',
+                  'end_ms' => 'end_ms', 'post_delay_ms' => 'post_delay_ms'] as $alias => $column) {
+            $sourceColumns .= "CASE WHEN ts_youtube.external_id IS NOT NULL THEN ts_youtube.$column ELSE ts_soundcloud.$column END AS source_$alias,
+                                ";
+        }
+
+        // SoundCloud uploads found by a loose search (the old music:getsoundcloud) may be a
+        // different piece, so they aren't played.
+        $soundcloudJoin = "ts_soundcloud.type = 'soundcloud' AND ts_soundcloud.duration_ms > 75000 AND ts_soundcloud.duration_ms < 600000
+                                AND (ts_soundcloud.external_id3 IS NULL OR ts_soundcloud.external_id3 <> 'notaperfectmatch')";
+        if (!config('services.soundcloud.playback', true)) {
+            $soundcloudJoin .= " AND 1 = 0";
+        }
+
         $sql = "SELECT daily_view.*
                 FROM (
 SELECT sched_view.*, CAST(@timestart AS INT) AS secs_start,
-                        (@timestart := @timestart + ROUND((COALESCE(sched_view.youtube_end_ms, sched_view.youtube_duration_ms, 0) - COALESCE(sched_view.youtube_start_ms, 0) + COALESCE(sched_view.youtube_post_delay_ms, 0)) / 1000)
+                        (@timestart := @timestart + ROUND((COALESCE(sched_view.source_end_ms, sched_view.source_duration_ms, 0) - COALESCE(sched_view.source_start_ms, 0) + COALESCE(sched_view.source_post_delay_ms, 0)) / 1000)
                         ) AS secs_end
                     FROM (SELECT @timestart := 0) AS sched, (
 SELECT ROW_NUMBER() OVER (PARTITION BY artist_id ORDER BY position) AS artist_occurrences, base_view.*
@@ -129,14 +147,16 @@ SELECT ROW_NUMBER() OVER (PARTITION BY artist_id ORDER BY position) AS artist_oc
                                 ts_soundcloud.duration_ms AS soundcloud_duration_ms,
                                 ts_soundcloud.start_ms AS soundcloud_start_ms,
                                 ts_soundcloud.end_ms AS soundcloud_end_ms,
-                                t.created_at AS track_created_at,
+                                ts_soundcloud.post_delay_ms AS soundcloud_post_delay_ms,
+                                CASE WHEN ts_youtube.external_id IS NOT NULL THEN 'youtube' ELSE 'soundcloud' END AS source_type,
+                                " . $sourceColumns . "t.created_at AS track_created_at,
                             " . $this->generateSqlColumns() . "
                             FROM tracks t
                             INNER JOIN track_tags_bitmask ttb ON t.id = ttb.track_id
                             INNER JOIN track_generated_data tgd ON t.id = tgd.track_id
                             INNER JOIN artists a ON t.artist_id = a.id
                             LEFT JOIN track_sources ts_youtube ON t.id = ts_youtube.track_id AND ts_youtube.type = 'youtube' AND ts_youtube.duration_ms > 75000 AND ts_youtube.duration_ms < 600000
-                            LEFT JOIN track_sources ts_soundcloud ON t.id = ts_soundcloud.track_id AND ts_soundcloud.type = 'soundcloud' AND ts_soundcloud.duration_ms > 75000 AND ts_soundcloud.duration_ms < 600000
+                            LEFT JOIN track_sources ts_soundcloud ON t.id = ts_soundcloud.track_id AND " . $soundcloudJoin . "
                             LEFT JOIN artist_featured af ON a.id = af.artist_id
                             WHERE (ts_youtube.external_id IS NOT NULL OR ts_soundcloud.external_id IS NOT NULL)
                                 AND t.created_at < '2099-12-31' ";

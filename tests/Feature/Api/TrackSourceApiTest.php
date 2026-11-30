@@ -6,7 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Tests\DatabaseTestCase;
 
 /**
- * DELETE /api/v1/tracksource is how the player reports a YouTube video that failed to play.
+ * DELETE /api/v1/tracksource is how the player reports a YouTube video or SoundCloud upload
+ * that failed to play.
  * It records the failure; it doesn't delete anything (the clean:tracksources command does).
  */
 class TrackSourceApiTest extends DatabaseTestCase
@@ -46,6 +47,35 @@ class TrackSourceApiTest extends DatabaseTestCase
 
         $this->json('DELETE', '/api/v1/tracksource', ['youtube_id' => 'unknown'])->assertOk();
         $this->json('DELETE', '/api/v1/tracksource', [])->assertOk();
+
+        $this->assertSame(0, DB::table('track_sources_failed_attempts')->count());
+    }
+
+    public function testRecordsAFailedSoundCloudSource(): void
+    {
+        $youtube = $this->createYoutubeSource($this->createTrack(), '555');
+        $soundcloud = $this->createSoundcloudSource($this->createTrack(), '555');
+
+        $this->json('DELETE', '/api/v1/tracksource', ['source_type' => 'soundcloud', 'source_id' => '555'])->assertOk();
+
+        $this->assertDatabaseHas('track_sources_failed_attempts', ['track_source_id' => $soundcloud->id]);
+        $this->assertDatabaseMissing('track_sources_failed_attempts', ['track_source_id' => $youtube->id]);
+    }
+
+    public function testSourceTypeAndIdWorkForYoutubeToo(): void
+    {
+        $source = $this->createYoutubeSource($this->createTrack(), 'broken1');
+
+        $this->json('DELETE', '/api/v1/tracksource', ['source_type' => 'youtube', 'source_id' => 'broken1'])->assertOk();
+
+        $this->assertDatabaseHas('track_sources_failed_attempts', ['track_source_id' => $source->id]);
+    }
+
+    public function testIgnoresOtherSourceTypes(): void
+    {
+        $this->createYoutubeSource($this->createTrack(), 'sp1', ['type' => 'spotify']);
+
+        $this->json('DELETE', '/api/v1/tracksource', ['source_type' => 'spotify', 'source_id' => 'sp1'])->assertOk();
 
         $this->assertSame(0, DB::table('track_sources_failed_attempts')->count());
     }

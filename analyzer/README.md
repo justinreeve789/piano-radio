@@ -14,6 +14,8 @@ It exists because Spotify closed its audio-features and audio-analysis endpoints
 apps on 27 November 2024, and because the site needs to add tracks Spotify doesn't have.
 Spotify is still asked first (see below); this is what answers when Spotify doesn't.
 
+It listens to YouTube videos and SoundCloud uploads alike (both are fetched with yt-dlp).
+
 ## Setup
 
 Python 3.10+, `ffmpeg`, and `yt-dlp` (the real one: the old `youtube-dl` doesn't support
@@ -37,6 +39,8 @@ The first run downloads the tagging model (about 350 MB) from Hugging Face. Sett
 | `YTDLP_COOKIES` | Cookies file for yt-dlp, if YouTube asks the server to sign in. |
 | `ANALYZER_AUTO_PUBLISH` | `false` imports everything unpublished, for you to release by hand. |
 | `ANALYZER_PUBLISH_REVIEW` | `true` also publishes borderline tracks. Off by default. |
+| `SOUNDCLOUD_CLIENT_ID` | Optional. Without it the id soundcloud.com's own pages use is read and cached (see SoundCloud below). |
+| `SOUNDCLOUD_PLAYBACK` | `false` leaves tracks whose only source is SoundCloud out of the playlists. On by default. |
 | `PIANO_ANALYZER_QUANTIZE` | `1` runs the model with 8-bit weights: nearly twice as fast, scores move by a few hundredths. |
 
 ## Commands
@@ -45,7 +49,9 @@ The first run downloads the tagging model (about 350 MB) from Hugging Face. Sett
 |---|---|
 | `music:analyze` | Audio features for tracks that lack them: Spotify first, local analysis otherwise. Also listens to tracks the crawlers imported and publishes or holds them. |
 | `music:analyze --audit --limit=200` | Listens to tracks already in your library and changes nothing. Use it to see how often the gate would wrongly hold a known-good track. |
-| `music:updateartists` | Checks existing artists for new albums (Spotify) and new uploads or playlists (YouTube); adds the ones that pass. |
+| `music:updateartists` | Checks existing artists for new albums (Spotify) and new uploads, albums or playlists (YouTube, SoundCloud); adds the ones that pass. |
+| `music:addsoundcloud URL` | Imports a SoundCloud artist, album or track (see SoundCloud below). |
+| `music:getsoundcloud` | Looks for SoundCloud uploads of tracks already in the catalogue; `--missing` only for tracks with no YouTube video. |
 | `music:discover` | Searches YouTube for new piano artists, listens to a sample of each channel, adds the ones that pass. |
 | `music:review` | Lists crawled tracks held for review; `--approve=ID` / `--reject=ID`. |
 | `music:discover --status` | Lists channels held for review; `--approve=ID` adds one. |
@@ -59,6 +65,7 @@ The analyzer can also be run on its own:
 
 ```
 venv/bin/python -m piano_analyzer analyze "https://www.youtube.com/watch?v=..." --pretty
+venv/bin/python -m piano_analyzer analyze "https://api.soundcloud.com/tracks/788059708" --pretty
 venv/bin/python -m piano_analyzer analyze some-file.mp3 --pretty
 ```
 
@@ -73,6 +80,49 @@ venv/bin/python -m piano_analyzer analyze some-file.mp3 --pretty
 Audio is fetched with yt-dlp into a temporary directory, decoded, and deleted before the
 analysis starts. Only numbers are kept (in `storage/app/analyzer-cache`), so nothing is
 downloaded twice and changed thresholds apply without re-downloading.
+
+## SoundCloud
+
+SoundCloud is a second place tracks come from, next to Spotify and YouTube. Its tracks
+are listened to, gated and tagged exactly like YouTube videos, get the same twelve
+features, and play in the same playlists (through SoundCloud's embedded player).
+
+```
+php artisan music:addsoundcloud https://soundcloud.com/some-pianist            # an artist
+php artisan music:addsoundcloud https://soundcloud.com/some-pianist/sets/album # one album or playlist
+php artisan music:addsoundcloud https://soundcloud.com/some-pianist/a-track    # one track
+```
+
+- **An artist** link imports their albums and playlists (each judged on a sample first,
+  like a new YouTube playlist), then their other uploads into an album named after them.
+  The artist is followed: `music:updateartists` picks up what they upload later.
+- **An album or track** link imports just that, and doesn't follow the artist.
+- Only the uploader's own tracks are taken. A playlist can hold other people's tracks;
+  those are left out (the command says how many), and their uploaders can be imported separately.
+- **Previews are skipped.** Labels often put only a 30-second preview on SoundCloud
+  (`policy: SNIP`); so do tracks blocked in the server's country, private tracks and tracks
+  whose owner turned off embedding. The command reports how many it skipped and why. As a
+  second guard, an analysis of a SoundCloud track that heard far less audio than the track
+  is long counts as a failed download, not a verdict.
+- **No duplicates.** An upload of a recording the catalogue already has (same ISRC, or the
+  same artist, title and length within four seconds) becomes another source of that track
+  instead of a new one.
+- **Existing artists.** An artist is matched by SoundCloud id, then by a SoundCloud link
+  already on their page, and otherwise you're asked when one has the same name.
+  `--artist=ID` names the artist yourself.
+- **Options.** `--later` imports without listening (the nightly `music:analyze` does it);
+  `--trust` publishes every playable track and keeps the analysis as information only;
+  `--tag=solo` tags the artist; `--dry-run` shows what would happen.
+
+A track with both a YouTube video and a SoundCloud upload is played (and analysed) from
+YouTube; SoundCloud is used when there is no video. When a listener's player can't play a
+SoundCloud upload it is reported like a broken video, and `track:clean` removes the source.
+
+SoundCloud's data comes from api-v2.soundcloud.com, the API soundcloud.com itself uses,
+with the client id its pages use (read and cached for a week, and read again when
+SoundCloud rotates it), the same way yt-dlp does it. Set `SOUNDCLOUD_CLIENT_ID` to use a
+fixed one instead. This is not SoundCloud's documented public API, so if SoundCloud
+changes it, `SoundCloudClient` is the one class to update.
 
 ## How the gate works
 
