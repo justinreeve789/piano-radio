@@ -26,7 +26,7 @@ class UpdateArtists extends Command
         $updater->logTo(fn (string $line) => $this->line($line));
 
         $query = Artist::where('is_usable', 1)
-            ->where(fn ($q) => $q->whereNotNull('spotify_id')->orWhereNotNull('youtube_id'));
+            ->where(fn ($q) => $q->whereNotNull('spotify_id')->orWhereNotNull('youtube_id')->orWhereNotNull('soundcloud_id'));
 
         if ($this->option('artist')) {
             $query->whereIn('id', $this->option('artist'));

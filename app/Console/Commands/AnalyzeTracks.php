@@ -102,7 +102,11 @@ class AnalyzeTracks extends Command
 
     private function selection()
     {
-        $query = Track::whereHas('trackSources', fn ($q) => $q->where('type', 'youtube'))->orderBy('id');
+        // Tracks that can be heard: a YouTube video or a SoundCloud upload (see
+        // CatalogImporter::listenableSource()).
+        $query = Track::whereHas('trackSources', fn ($q) => $q->whereIn('type', ['youtube', 'soundcloud'])
+            ->where(fn ($s) => $s->whereNull('external_id3')->orWhere('external_id3', '!=', CatalogImporter::GUESSED)))
+            ->orderBy('id');
 
         if ($this->option('artist')) {
             $query->where('artist_id', $this->option('artist'));

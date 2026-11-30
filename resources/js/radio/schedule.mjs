@@ -2,7 +2,8 @@
  * Pure helpers for following the daily schedule that GET /api/v1/track returns.
  *
  * Times called "seconds" are seconds since midnight on the server's clock, the same unit as a
- * track's secs_start / secs_end. Times called "position" are seconds into the video.
+ * track's secs_start / secs_end. Times called "position" are seconds into the track's source
+ * (a YouTube video or a SoundCloud upload).
  */
 
 export const SECONDS_PER_DAY = 86400;
@@ -11,27 +12,52 @@ function ms(value) {
     return value === null || value === undefined || value === '' ? null : Number(value);
 }
 
-/** Where in the video the track starts. */
+/** The sources the radio can play. */
+export const SOURCE_TYPES = ['youtube', 'soundcloud'];
+
+/*
+ * The schedule gives each track one source to play from (its YouTube video, or its SoundCloud
+ * upload when it has no video) as source_type, source_id, source_start_ms and so on. Older
+ * responses only have the youtube_* fields, which are read instead.
+ */
+function sourceField(track, name) {
+    return track.source_type !== undefined ? track[`source_${name}`] : track[`youtube_${name}`];
+}
+
+/** { type, id } of the source to play, or null if there's nothing this player can play. */
+export function sourceOf(track) {
+    if (!track) {
+        return null;
+    }
+    const type = track.source_type !== undefined ? track.source_type : 'youtube';
+    const id = track.source_type !== undefined ? track.source_id : track.youtube_id;
+    if (!SOURCE_TYPES.includes(type) || id === null || id === undefined || id === '') {
+        return null;
+    }
+    return { type, id: String(id) };
+}
+
+/** Where in the source the track starts. */
 export function videoStart(track) {
-    return (ms(track.youtube_start_ms) ?? 0) / 1000;
+    return (ms(sourceField(track, 'start_ms')) ?? 0) / 1000;
 }
 
 /**
- * Where in the video the track stops: end_ms if set, otherwise the end of the video.
+ * Where in the source the track stops: end_ms if set, otherwise the end of the source.
  * Infinity when neither is known, in which case the player's "ended" event decides.
  */
 export function videoEnd(track) {
-    const end = ms(track.youtube_end_ms) ?? ms(track.youtube_duration_ms);
+    const end = ms(sourceField(track, 'end_ms')) ?? ms(sourceField(track, 'duration_ms'));
     return end === null ? Infinity : end / 1000;
 }
 
 /**
- * Length of the track's slot in the schedule: the part of the video that's played plus
+ * Length of the track's slot in the schedule: the part of the source that's played plus
  * post_delay_ms of silence. Must match the formula in Settings::generateSql().
  */
 export function scheduledLength(track) {
-    const end = ms(track.youtube_end_ms) ?? ms(track.youtube_duration_ms) ?? 0;
-    return (end - (ms(track.youtube_start_ms) ?? 0) + (ms(track.youtube_post_delay_ms) ?? 0)) / 1000;
+    const end = ms(sourceField(track, 'end_ms')) ?? ms(sourceField(track, 'duration_ms')) ?? 0;
+    return (end - (ms(sourceField(track, 'start_ms')) ?? 0) + (ms(sourceField(track, 'post_delay_ms')) ?? 0)) / 1000;
 }
 
 /**

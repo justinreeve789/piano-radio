@@ -32,9 +32,8 @@
       <div id="player-container" :class="{'unblur': collapsedInfoBox == 1}">
         <div id="blank-overlay" :class="{'background-transparent': collapsedInfoBox == 1}"></div>
         <div id="player-overlay">
-<!--          <SoundCloud ref="soundcloud" :soundcloud_id="currentTrack.soundcloud_id"></SoundCloud>-->
-          <SoundCloud ref="soundcloud_player" v-if="sourceType == 'soundcloud'" />
-          <!-- Plyr takes over this element, so Vue must not render anything inside it. -->
+          <!-- The players create their own iframes in these, so Vue must not render anything inside them. -->
+          <div class="soundcloud-player sc-player" v-show="sourceType == 'soundcloud'" ref="soundcloud"></div>
           <div class="youtube-player" v-show="sourceType == 'youtube'">
             <div ref="youtube"></div>
           </div>
@@ -67,7 +66,6 @@
 import axios from 'axios';
 import Plyr from 'plyr';
 import isMobile from 'ismobilejs';
-import SoundCloud from './SoundCloud.vue';
 import CurrentTrack from './CurrentTrack.vue';
 import PreviousTracks from './PreviousTracks.vue';
 import SettingsChristian from './SettingsChristian.vue';
@@ -80,6 +78,8 @@ import AdminPiano from './AdminPiano.vue';
 import AdminChristmasPiano from './AdminChristmasPiano.vue';
 import { RadioStation } from '../radio/station.mjs';
 import { createYouTubePlayer } from '../radio/youtube-player.mjs';
+import { createSoundCloudPlayer } from '../radio/soundcloud-player.mjs';
+import { createSourcePlayer } from '../radio/source-player.mjs';
 
 const STATUS_TEXT = {
   'loading': 'Loading station',
@@ -92,7 +92,7 @@ const STATUS_TEXT = {
 
 export default {
   name: 'App',
-  components: { SoundCloud, CurrentTrack, PreviousTracks, SettingsChristian, SettingsChristmasPiano, SettingsEpicMusic, SettingsMetal, SettingsPiano, Admin, AdminPiano, AdminChristmasPiano },
+  components: { CurrentTrack, PreviousTracks, SettingsChristian, SettingsChristmasPiano, SettingsEpicMusic, SettingsMetal, SettingsPiano, Admin, AdminPiano, AdminChristmasPiano },
   data() {
     return {
       selectedType: selectedType,
@@ -124,21 +124,24 @@ export default {
   },
   mounted() {
     // The station decides what plays and when (see resources/js/radio/station.mjs); this
-    // component only connects it to Plyr and the API.
-    this.player = createYouTubePlayer(this.$refs.youtube, {
+    // component only connects it to the players (YouTube through Plyr, and SoundCloud's
+    // widget) and the API.
+    this.player = createSourcePlayer({
+      youtube: (handlers) => createYouTubePlayer(this.$refs.youtube, handlers, Plyr),
+      soundcloud: (handlers) => createSoundCloudPlayer(this.$refs.soundcloud, handlers, () => window.SC),
+    }, {
       onReady: () => this.station.onReady(),
       onTimeUpdate: () => this.station.onTimeUpdate(),
       onEnded: () => this.station.onEnded(),
       onError: (code) => this.station.onError(code),
-    }, Plyr);
+    }, (type) => {
+      this.sourceType = type;
+    });
 
     const player = this.player;
     this.station = new RadioStation({
       player: {
-        load: (videoId) => {
-          this.sourceType = 'youtube';
-          player.load(videoId);
-        },
+        load: (id, type) => player.load(id, type),
         play: () => player.play(),
         pause: () => player.pause(),
         seek: (position) => player.seek(position),
@@ -234,7 +237,7 @@ export default {
       axios({
         method: 'delete',
         url: '/api/v1/tracksource',
-        params: { youtube_id: track.youtube_id },
+        params: { source_type: track.source_type || 'youtube', source_id: track.source_id || track.youtube_id },
       }).catch(() => {});
     },
     stationChanged(state) {

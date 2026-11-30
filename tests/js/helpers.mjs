@@ -64,6 +64,7 @@ export class FakePlayer {
     constructor(time) {
         this.time = time;
         this.calls = [];
+        this.types = [];         // source type of each load, in order
         this.videoId = null;
         this.position = 0;
         this.paused = true;
@@ -82,8 +83,9 @@ export class FakePlayer {
         this.station = station;
     }
 
-    load(videoId) {
+    load(videoId, type = 'youtube') {
         this.calls.push(['load', videoId]);
+        this.types.push(type);
         this.videoId = videoId;
         this.position = 0;
         this.paused = true;
@@ -166,6 +168,22 @@ export function track(id, secsStart, secsEnd, extra = {}) {
         youtube_start_ms: null,
         youtube_end_ms: null,
         youtube_post_delay_ms: null,
+        secs_start: secsStart,
+        secs_end: secsEnd,
+    }, extra);
+}
+
+/** A track as the schedule sends it now: one source, in the source_* fields. */
+export function sourceTrack(id, secsStart, secsEnd, type = 'soundcloud', extra = {}) {
+    return Object.assign({
+        track_id: id,
+        source_type: type,
+        source_id: type === 'youtube' ? `yt${id}` : `${9000 + id}`,
+        source_duration_ms: (secsEnd - secsStart) * 1000,
+        source_start_ms: null,
+        source_end_ms: null,
+        source_post_delay_ms: null,
+        youtube_id: null,
         secs_start: secsStart,
         secs_end: secsEnd,
     }, extra);

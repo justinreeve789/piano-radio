@@ -5,7 +5,7 @@
       <img class="track-image" :src="track.artist_image_url" alt="" />
       <div class="track-details">
         <span class="track-name">
-          <a :href="track.youtube_url" target="_blank">{{ track.track_name }}</a>
+          <a :href="track.source_url || track.youtube_url" target="_blank">{{ track.track_name }}</a>
         </span>
         <span>by</span>
         <span class="track-artist">
