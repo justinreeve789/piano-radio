@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+cache/
+# The calibration is fitted to your own library; it isn't source.
+models/*.joblib
+# The repository ignores *.txt; this one is needed.
+!requirements.txt

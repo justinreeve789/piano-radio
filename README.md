@@ -33,9 +33,13 @@ Mainstream recommendation algorithms often drift off course -- playing tracks th
 ### Fair Airtime Algorithm
 * A **logarithmic formula** governs how many tracks by a single artist can appear in a given daily playlist, purposely ensuring that lesser-known and independent artists receive fair airtime.
 
+### Audio Analysis
+* Spotify closed its audio-features API to new apps in November 2024, so the site analyses audio itself (the Python package in [`analyzer/`](analyzer/README.md)). Spotify is still asked first; when it has nothing, the track is analysed locally and gets the same twelve features, so tracks Spotify doesn't carry work with the mood slider too.
+* The analyzer also decides whether a track is piano music, whether it has vocals, and whether it is solo piano or piano with other instruments. The crawlers use that to add new artists and albums on their own.
+
 ### Automated Scraping & Discovery Pipeline
 * The platform automatically updates its artist catalog using data crawled from Spotify and YouTube.
-* It attempts to discover artist social profiles (Facebook, Instagram, Bandcamp) and sheet music collections. *Note: While automated, entries go through a human review step before official publication.*
+* It attempts to discover artist social profiles (Facebook, Instagram, Bandcamp) and sheet music collections. *Note: tracks the analyzer accepts as piano without vocals are published automatically; borderline ones wait for a human review (`php artisan music:review`).*
 
 ---
 

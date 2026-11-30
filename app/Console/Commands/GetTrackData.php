@@ -4,8 +4,6 @@
  */
 namespace App\Console\Commands;
 
-use App\Models\Track;
-use App\Models\TrackData;
 use Illuminate\Console\Command;
 
 class GetTrackData extends Command
@@ -22,7 +20,7 @@ class GetTrackData extends Command
      *
      * @var string
      */
-    protected $description = 'Update tracks with audio feature data.';
+    protected $description = 'Update tracks with audio feature data. (Now the same as music:analyze.)';
 
     /**
      * Create a new command instance.
@@ -41,33 +39,8 @@ class GetTrackData extends Command
      */
     public function handle()
     {
-        $starttime = microtime(true);
-        $music = new \App\Models\MusicData();
-
-        // Retrieve tracks that don't already have data, and do have a source associated with them.
-        foreach (Track::doesnthave('trackData')->has('trackSources')->cursor() as $track) {
-            try {
-                $spotify_track_data = $music->getAudioFeaturesByTrackSpotifyId($track->spotify_id);
-            } catch (\Exception $e) {
-                // TODO: Log error.
-                continue;
-            }
-
-            if ($spotify_track_data) {
-                $track_data = new TrackData();
-                $attributes = $track_data->getFillable();
-                $track_data->track_id = $track->id;
-
-                // Only add attributes that are contained in the model's $fillable array.
-                $track_data->fill(array_intersect_key((array) $spotify_track_data, array_flip($attributes)));
-                $track_data->created_at = time();
-                $track_data->updated_at = time();
-                $track_data->save();
-            }
-        }
-        $endtime = microtime(true);
-        echo '
-Completed in ' . ($endtime - $starttime) . ' seconds.
-';
+        // Spotify closed its audio-features endpoint to most apps in November 2024.
+        // music:analyze still asks Spotify first, and analyses the audio itself otherwise.
+        return $this->call('music:analyze');
     }
 }
