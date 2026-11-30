@@ -9,6 +9,8 @@ class Artist extends Model
 {
     use HasFactory;
 
+    protected $casts = ['crawled_at' => 'datetime'];
+
     public function albums() {
         return $this->hasManyThrough('App\Models\Album', 'App\Models\ArtistAlbum', 'artist_id', 'id', 'id', 'album_id');
     }

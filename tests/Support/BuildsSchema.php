@@ -31,6 +31,7 @@ trait BuildsSchema
             $table->integer('usable_tracks_count')->default(0);
             $table->integer('allowed_tracks_per_day')->default(0);
             $table->string('artist_url')->nullable();
+            $table->timestamp('crawled_at')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -44,6 +45,8 @@ trait BuildsSchema
             $table->string('spotify_id')->nullable()->unique();
             $table->string('youtube_id')->nullable();
             $table->boolean('is_usable')->default(true);
+            $table->string('gate_verdict', 16)->nullable();
+            $table->string('gate_reason')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -99,6 +102,38 @@ trait BuildsSchema
             $table->integer('key')->nullable();
             $table->integer('mode')->nullable();
             $table->integer('time_signature')->nullable();
+            $table->string('source', 16)->default('spotify');
+            $table->string('analyzer_version', 16)->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('track_analysis', function (Blueprint $table) {
+            $table->unsignedBigInteger('track_id')->primary();
+            $table->string('verdict', 16);
+            $table->string('style', 16)->nullable();
+            $table->string('reason')->nullable();
+            foreach (['piano', 'vocals', 'speech', 'other_instruments', 'tempo_confidence', 'key_confidence', 'dynamic_range_db', 'note_density'] as $column) {
+                $table->float($column)->nullable();
+            }
+            $table->string('features_source', 16)->nullable();
+            $table->string('analyzer_version', 16)->nullable();
+            $table->string('analyzed_source')->nullable();
+            $table->boolean('gated')->default(false);
+            $table->timestamp('reviewed_at')->nullable();
+            $table->longText('raw')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('discovery_candidates', function (Blueprint $table) {
+            $table->id();
+            $table->string('youtube_channel_id')->unique();
+            $table->string('name');
+            $table->string('found_via')->nullable();
+            $table->string('status', 16)->default('pending');
+            $table->string('reason')->nullable();
+            $table->text('samples')->nullable();
+            $table->unsignedBigInteger('artist_id')->nullable();
+            $table->timestamp('checked_at')->nullable();
             $table->timestamps();
         });
 

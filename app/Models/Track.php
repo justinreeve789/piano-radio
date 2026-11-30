@@ -28,6 +28,10 @@ class Track extends Model
         return $this->hasOne('App\Models\TrackData');
     }
 
+    public function analysis() {
+        return $this->hasOne('App\Models\TrackAnalysis');
+    }
+
     public function trackSources() {
         return $this->hasMany('App\Models\TrackSource');
     }

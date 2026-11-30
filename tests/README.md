@@ -24,6 +24,12 @@ Requires PHP 8.4 or newer (tested on 8.5) and Node 18 or newer.
   date and the second of the day together) is mocked.
 - **Assets.** Page tests call `withoutMix()` so they don't need built CSS or JS.
 
+- **Analysis and crawling.** Tests of `music:analyze`, `music:updateartists` and `music:discover`
+  extend `Tests\Support\AnalysisTestCase`, which swaps in an in-memory Spotify (`FakeSpotify`) and
+  YouTube (`FakeYouTube`) and a fake analyzer (`FakesAnalyzer`) where each video id "sounds like"
+  whatever the test says. No network, Python or audio is involved. The analyzer itself has its
+  own tests in `analyzer/tests` (pytest).
+
 ## Not covered
 
 These need MySQL or outside services and have no tests:
@@ -31,6 +37,6 @@ These need MySQL or outside services and have no tests:
 - `Settings::generateSql()`, `updateGeneratedData()`, `updateBitmasks()` and `updateArtistTrackCounts()`
   (MySQL user variables, `RAND(seed)`, multi-table `UPDATE`)
 - looking up artists by name on `/{name}` and `/{name}/listen` (`REGEXP_REPLACE`)
-- `MusicData`, `YoutubeParse`, `Soundcloud` and the artisan commands (Spotify, YouTube and youtube-dl)
+- `MusicData`, `YoutubeParse`, `Soundcloud` and the older artisan commands (Spotify, YouTube and youtube-dl)
 
 You could cover them later with a MySQL service in CI and the `@group mysql` annotation.
